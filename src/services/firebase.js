@@ -57,6 +57,8 @@ export const fetchClosures = (callback) => {
                         animalType: closure.animalType,
                         endTime: closure.endTime,
                         sensitivity: closure.sensitivity,
+                        gateStatus: closure.gateStatus,
+                        arrivalTime: closure.arrivalTime,
                         affectedVehicles: closure.affectedVehicles || [] // Ensure it exists
                     });
                 }

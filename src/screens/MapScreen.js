@@ -117,6 +117,19 @@ const AlertBanner = ({ alert, onDismiss, isCrossingAlert = false, customIcon }) 
                 message: alert.warningMessage || 'Warning. Danger area ahead.'
             };
         }
+        if (alert.type === 'railway_gate') {
+            if (alert.gateStatus && alert.gateStatus.toLowerCase() === 'closed') {
+                return {
+                    title: '🛑 RAILWAY GATE CLOSED',
+                    message: 'Please stop. Train is expected at ' + (alert.arrivalTime || 'soon') + '.'
+                };
+            } else {
+                return {
+                    title: '🚧 RAILWAY CROSSING',
+                    message: 'Railway crossing ahead. Proceed with caution.'
+                };
+            }
+        }
 
         // Generic Checks LAST
         if (isCrossingAlert) return { title: 'CAUTION: PEDESTRIAN CROSSING', message: 'Please slow down' };
@@ -131,6 +144,7 @@ const AlertBanner = ({ alert, onDismiss, isCrossingAlert = false, customIcon }) 
 
         if (alert.type === 'danger_road') return "🛣️";
         if (alert.type === 'danger_area') return "⛔";
+        if (alert.type === 'railway_gate') return "🚧";
         if (alert.type === 'animal') {
             switch (alert.animalType) {
                 case 'elephant': return '🐘';
@@ -170,6 +184,7 @@ const AlertBanner = ({ alert, onDismiss, isCrossingAlert = false, customIcon }) 
 
 
 const MapScreen = ({ navigation }) => {
+    const [currentUser, setCurrentUser] = useState('user1');
     const [location, setLocation] = useState(null);
     const [errorMsg, setErrorMsg] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -213,7 +228,7 @@ const MapScreen = ({ navigation }) => {
 
     // Help Request State
     const [helpRequests, setHelpRequests] = useState([]);
-    const [myHelpRequest, setMyHelpRequest] = useState(null);
+    const myHelpRequest = helpRequests.find(r => r.userId === currentUser);
     const [showHelpModal, setShowHelpModal] = useState(false);
     const [nearbyHelpAlert, setNearbyHelpAlert] = useState(null);
 
@@ -327,7 +342,7 @@ const MapScreen = ({ navigation }) => {
 
         // 3. ZONE LOGIC (Animal + Danger + Road Blocks)
         const activeZone = closures.find(c => {
-            if (!['animal', 'danger_road', 'danger_area', 'block', 'road_closed'].includes(c.type)) return false;
+            if (!['animal', 'danger_road', 'danger_area', 'block', 'road_closed', 'railway_gate'].includes(c.type)) return false;
 
             // --- VEHICLE FILTERING ---
             if (c.type === 'block' || c.type === 'road_closed') {
@@ -378,6 +393,7 @@ const MapScreen = ({ navigation }) => {
                 console.log(`   InZone: ${inZone} | TimeActive: ${timeActive}`);
                 if (c.type === 'danger_road') console.log('   ⚠️ Danger Road Detected');
                 if (c.type === 'danger_area') console.log(`   ⛔ Danger Area: ${c.warningMessage}`);
+                if (c.type === 'railway_gate') console.log(`   🛤️ Railway Gate: Status ${c.gateStatus}`);
                 return timeActive;
             }
 
@@ -399,6 +415,12 @@ const MapScreen = ({ navigation }) => {
                     message = "Danger road ahead. Please slow down and be careful.";
                 } else if (activeZone.type === 'danger_area') {
                     message = activeZone.warningMessage || "Warning. Danger area ahead.";
+                } else if (activeZone.type === 'railway_gate') {
+                    if (activeZone.gateStatus && activeZone.gateStatus.toLowerCase() === 'closed') {
+                        message = "Railway gate closed. Please stop. Train is expected at " + (activeZone.arrivalTime || "soon") + ".";
+                    } else {
+                        message = "Railway crossing ahead. Proceed with caution.";
+                    }
                 } else if (activeZone.type === 'block' || activeZone.type === 'road_closed') {
                     message = "Warning. Road block ahead for your vehicle type.";
                 }
@@ -565,9 +587,27 @@ const MapScreen = ({ navigation }) => {
             } else {
                 // No critical blocks. Check for warnings.
                 if (warnings.length > 0) {
+                    const firstWarning = warnings[0];
+                    let warnMessage = `Route contains ${firstWarning.type}. Drive carefully.`;
+                    
+                    if (firstWarning.type === 'railway_gate') {
+                        if (firstWarning.gateStatus && firstWarning.gateStatus.toLowerCase() === 'closed') {
+                            warnMessage = `Route has a CLOSED railway gate. Train expected at ${firstWarning.arrivalTime || 'soon'}.`;
+                        } else {
+                            warnMessage = `Route crosses a railway gate. Proceed with caution.`;
+                        }
+                    } else if (firstWarning.type === 'danger_road') {
+                        warnMessage = `Route contains a danger road. Drive carefully.`;
+                    } else if (firstWarning.type === 'danger_area') {
+                        warnMessage = `Route passes through a danger area.`;
+                    } else if (firstWarning.type === 'animal') {
+                        const animal = firstWarning.animalType || 'animal';
+                        warnMessage = `Route crosses an ${animal} area.`;
+                    }
+
                     setRouteAlert({
                         title: "⚠️ Caution: Incidents Ahead",
-                        message: `Route contains ${warnings[0].type}. Drive carefully.`
+                        message: warnMessage
                     });
                 }
                 setRoute(standardRoute);
@@ -671,6 +711,12 @@ const MapScreen = ({ navigation }) => {
         Keyboard.dismiss();
     };
 
+    const handleClearSearch = () => {
+        setSearchQuery('');
+        setSearchResults([]);
+        Keyboard.dismiss();
+    };
+
     // Help Request Handlers
     const handleHelpRequest = () => {
         if (myHelpRequest) {
@@ -684,7 +730,6 @@ const MapScreen = ({ navigation }) => {
                         text: 'Yes',
                         onPress: async () => {
                             await cancelHelpRequest(myHelpRequest.id);
-                            setMyHelpRequest(null);
                         }
                     }
                 ]
@@ -698,17 +743,11 @@ const MapScreen = ({ navigation }) => {
     const handleCreateHelpRequest = async (message) => {
         if (!location) return;
         try {
-            const requestId = await createHelpRequest({
+            await createHelpRequest({
                 latitude: location.coords.latitude,
                 longitude: location.coords.longitude,
                 message,
-                userId: 'current-user' // TODO: Replace with actual user ID
-            });
-            setMyHelpRequest({
-                id: requestId,
-                latitude: location.coords.latitude,
-                longitude: location.coords.longitude,
-                message
+                userId: currentUser // Use tracked user
             });
             Alert.alert('Help Request Sent', 'Nearby travelers will be notified of your location.');
         } catch (error) {
@@ -791,13 +830,20 @@ const MapScreen = ({ navigation }) => {
 
         // Toggle Request State
         const isCurrentlyActive = nearbyCrossing.isRequesting;
+        
+        if (isCurrentlyActive && nearbyCrossing.requestingUserId !== currentUser) {
+            Alert.alert("Active Request", "Another user has already requested this crossing.");
+            return;
+        }
+
         try {
             await updateClosure(nearbyCrossing.id, {
                 isRequesting: !isCurrentlyActive,
+                requestingUserId: !isCurrentlyActive ? currentUser : null,
                 lastRequestTime: Date.now()
             });
-            Alert.alert(isCurrentlyActive ? "Request Cancelled" : "Crossing Requested",
-                isCurrentlyActive ? "Drivers will no longer be alerted." : "Drivers near the crossing will be alerted.");
+            Alert.alert(!isCurrentlyActive ? "Crossing Requested" : "Request Cancelled",
+                !isCurrentlyActive ? "Drivers near the crossing will be alerted." : "Drivers will no longer be alerted.");
         } catch (error) {
             Alert.alert("Error", "Could not send request.");
         }
@@ -886,6 +932,9 @@ const MapScreen = ({ navigation }) => {
                     } else if (closure.type === 'danger_area') {
                         color = '#e74c3c';
                         emoji = '⛔';
+                    } else if (closure.type === 'railway_gate') {
+                        color = '#c0392b';
+                        emoji = '🚧';
                     } else if (closure.type === 'animal') {
                         color = '#e67e22'; // Orange/Brown
                         switch (closure.animalType) {
@@ -1032,7 +1081,22 @@ const MapScreen = ({ navigation }) => {
                                             {closure.severity ? closure.severity : 'High'}
                                         </Text>
 
-                                        {closure.startTime && (
+                                        {closure.type === 'railway_gate' && (
+                                            <>
+                                                <Text style={styles.calloutLabel}>Gate Status:</Text>
+                                                <Text style={{ color: closure.gateStatus === 'closed' ? '#e74c3c' : '#2ecc71', fontWeight: 'bold' }}>
+                                                    {closure.gateStatus ? closure.gateStatus.toUpperCase() : 'UNKNOWN'}
+                                                </Text>
+                                                {closure.arrivalTime && (
+                                                    <>
+                                                        <Text style={styles.calloutLabel}>Train Expected At:</Text>
+                                                        <Text style={styles.calloutDesc}>{closure.arrivalTime}</Text>
+                                                    </>
+                                                )}
+                                            </>
+                                        )}
+
+                                        {closure.startTime && closure.type !== 'railway_gate' && (
                                             <Text style={styles.calloutTime}>
                                                 Start: {new Date(closure.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                             </Text>
@@ -1155,16 +1219,23 @@ const MapScreen = ({ navigation }) => {
             {/* Search Bar Overlay */}
             <View style={styles.searchContainer}>
                 <View style={styles.searchBarRow}>
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Search for a destination..."
-                        value={searchQuery}
-                        onChangeText={handleSearch}
-                        autoCapitalize="none"
-                    />
+                    <View style={styles.searchInputWrapper}>
+                        <TextInput
+                            style={styles.searchInputInside}
+                            placeholder="Search for a destination..."
+                            value={searchQuery}
+                            onChangeText={handleSearch}
+                            autoCapitalize="none"
+                        />
+                        {searchQuery.length > 0 && (
+                            <TouchableOpacity onPress={handleClearSearch} style={styles.clearSearchBtn}>
+                                <Text style={styles.clearSearchText}>✕</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                     <TouchableOpacity
-                        style={styles.profileButton}
-                        onPress={() => navigation.navigate('Profile')}
+                        style={[styles.profileButton, { backgroundColor: currentUser === 'user1' ? '#4A90E2' : '#2ecc71' }]}
+                        onPress={() => setCurrentUser(currentUser === 'user1' ? 'user2' : 'user1')}
                     >
                         <Text style={styles.profileIcon}>👤</Text>
                     </TouchableOpacity>
@@ -1244,20 +1315,22 @@ const MapScreen = ({ navigation }) => {
                         style={[
                             styles.toolbarButton,
                             (transportMode === 'walk' && nearbyCrossing)
-                                ? (nearbyCrossing.isRequesting ? styles.toolbarButtonActive : styles.toolbarButtonReady)
+                                ? (nearbyCrossing.isRequesting 
+                                    ? (nearbyCrossing.requestingUserId === currentUser ? styles.toolbarButtonActive : styles.toolbarButtonActiveOther)
+                                    : styles.toolbarButtonReady)
                                 : styles.toolbarButtonDisabled
                         ]}
                         onPress={(transportMode === 'walk' && nearbyCrossing) ? handleRequestCrossing : null}
                         disabled={!(transportMode === 'walk' && nearbyCrossing)}
                     >
-                        <Text style={styles.toolbarIcon}>🚸</Text>
+                        <Text style={styles.toolbarIcon}>{nearbyCrossing?.isRequesting ? (nearbyCrossing.requestingUserId === currentUser ? '❌' : '⏳') : '🚸'}</Text>
                         <Text style={[
                             styles.toolbarButtonText,
                             (transportMode === 'walk' && nearbyCrossing)
                                 ? styles.toolbarButtonTextActive
                                 : styles.toolbarButtonTextDisabled
                         ]}>
-                            {nearbyCrossing?.isRequesting ? "Cancel" : "Cross Road"}
+                            {nearbyCrossing?.isRequesting ? (nearbyCrossing.requestingUserId === currentUser ? "Cancel" : "Requested") : "Cross Road"}
                         </Text>
                     </TouchableOpacity>
 
@@ -1430,6 +1503,32 @@ const styles = StyleSheet.create({
         left: 20,
         right: 20,
         zIndex: 1,
+    },
+    searchInputWrapper: {
+        flex: 1,
+        backgroundColor: 'white',
+        borderRadius: 25,
+        flexDirection: 'row',
+        alignItems: 'center',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+        elevation: 5,
+    },
+    searchInputInside: {
+        flex: 1,
+        padding: 15,
+        fontSize: 16,
+    },
+    clearSearchBtn: {
+        padding: 15,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    clearSearchText: {
+        fontSize: 16,
+        color: '#999',
     },
     searchBarRow: {
         flexDirection: 'row',
@@ -1605,7 +1704,12 @@ const styles = StyleSheet.create({
         backgroundColor: '#f1c40f', // Yellow - Ready to request
     },
     toolbarButtonActive: {
-        backgroundColor: '#27ae60', // Green - Active request
+        backgroundColor: '#ffeaa7',
+        borderColor: '#f1c40f',
+    },
+    toolbarButtonActiveOther: {
+        backgroundColor: '#ecf0f1',
+        borderColor: '#bdc3c7',
     },
     toolbarButtonDisabled: {
         backgroundColor: '#95a5a6', // Gray - Disabled
