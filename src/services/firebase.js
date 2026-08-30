@@ -169,7 +169,7 @@ export const subscribeToHelpRequests = (callback) => {
         }
         callback(activeRequests);
     }, (error) => {
-        console.error('Error fetching help requests:', error);
+        console.warn('Warning fetching help requests (check Firebase rules):', error);
         callback([]);
     });
 };

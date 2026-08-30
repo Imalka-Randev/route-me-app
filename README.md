@@ -31,6 +31,19 @@ The app actively monitors your location and warns you about:
 *   **Help Requests (SOS):** Users can broadcast a help request visible to other users and authorities on the map. The app tracks which user initiated the request so only they can cancel it (with built-in auto-cancellation safety nets).
 *   **Active Incidents:** View real-time reports of floods, landslides, construction sites, and more.
 
+## 🏗 Architecture & Code Structure
+
+The application follows a highly modular architecture, separating UI components from business logic to ensure maintainability and testability.
+
+*   `src/screens/MapScreen.js`: The main map view controller. It wires together hooks and components but contains minimal business logic.
+*   `src/hooks/`: Contains all the heavy lifting and state management:
+    *   `useLocation.js`: Background location tracking and permission handling.
+    *   `useClosures.js`: Firebase Realtime Database listeners for live incidents.
+    *   `useRouting.js`: OpenRouteService integration, alternative routes, and smart dynamic rerouting.
+    *   `useProximityAlerts.js`: The "Navigation Loop" that performs spatial math to warn users about nearby hazards.
+*   `src/components/`: Modular UI overlays like `AlertBanner.js`, `NavigationPanel.js`, and `CrossingButton.js`.
+*   `src/utils/mapUtils.js`: Shared geometric helper functions for map calculations.
+
 ## 🛠 Tech Stack
 *   **Frontend:** React Native (Expo)
 *   **Maps:** `react-native-maps`
